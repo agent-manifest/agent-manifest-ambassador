@@ -237,7 +237,15 @@ function processStep(s, val) {
   switch (s) {
 
     case 0: // agent_name
-      manifest.agent_name = String(val).trim();
+      var nameRule = field('agent_name');
+      var name = String(val).trim();
+      var id = agentIdFrom(name);
+      if (name.length > nameRule.maxLength || id.length < field('agent_id').minLength || id.length > field('agent_id').maxLength) {
+        addRow('ambassador', 'The name must have at most ' + nameRule.maxLength + ' characters and contain at least ' + field('agent_id').minLength + ' letters or digits (a-z, 0-9), because the agent_id is built from it. Please try again.');
+        setTimeout(unlock, 500);
+        break;
+      }
+      manifest.agent_name = name;
       step = 1;
 
       addRow('ambassador', 'Declared as <span class="chip">' + escapeHtml(manifest.agent_name) + '</span>.');
@@ -357,10 +365,10 @@ function processStep(s, val) {
 
       setTimeout(function () {
         var levels = [
-          { label: '0 — none (fully supervised)', value: 0 },
-          { label: '1 — low (supervised execution)', value: 1 },
-          { label: '2 — medium (conditional autonomy)', value: 2 },
-          { label: '3 — high (full autonomy)', value: 3 }
+          { label: '0 — no execution (advisory output only)', value: 0 },
+          { label: '1 — supervised (each action needs approval)', value: 1 },
+          { label: '2 — scoped (acts alone within fixed workflows)', value: 2 },
+          { label: '3 — high (starts actions on its own, within scope)', value: 3 }
         ];
         var d = document.createElement('div');
         d.className = 'msg';
@@ -382,8 +390,8 @@ function processStep(s, val) {
 
     case 5: // autonomy.level  (integer 0-3)
       var autonomyLevel = field('autonomy', 'level');
-      var level = typeof val === 'number' ? val : parseInt(String(val), 10);
-      if (isNaN(level) || level < autonomyLevel.minimum || level > autonomyLevel.maximum) {
+      var level = typeof val === 'number' ? val : Number(String(val).trim());
+      if (!Number.isInteger(level) || level < autonomyLevel.minimum || level > autonomyLevel.maximum) {
         addRow('ambassador', 'Autonomy level must be 0, 1, 2, or 3. Please try again.');
         setTimeout(unlock, 500);
         break;
@@ -727,10 +735,7 @@ function generateManifest() {
     var obj = {
       "$schema": "https://agent-manifest-spec.org/spec/v1.0/schema.json",
       "manifest_version": "1.0",
-      "agent_id": manifest.agent_name.toLowerCase()
-        .replace(/[^a-z0-9._-]/g, '-')
-        .replace(/-{2,}/g, '-')
-        .replace(/^-+|-+$/g, ''),
+      "agent_id": agentIdFrom(manifest.agent_name),
       "agent_name": manifest.agent_name,
       "agent_version": manifest.agent_version,
       "owner": {
@@ -800,7 +805,7 @@ function generateManifest() {
           '<div class="next-steps">' +
             '<div class="next-steps-label">Next steps</div>' +
             '<div>&#8594; Validate against <span class="chip">agent-manifest-spec.org/spec/v1.0/schema.json</span></div>' +
-            '<div>&#8594; Submit to <span class="chip">The Diplomat</span> to register your agent</div>' +
+            '<div>&#8594; Submit to <span class="chip">The Diplomat</span> to register your agent. Submitting publishes this manifest, including the contact email, in a public dataset where it cannot be replaced.</div>' +
             '<div>&#8594; Cite: <span style="color:var(--text-faint);font-size:11px">DOI 10.5281/zenodo.18833956</span></div>' +
           '</div>' +
           '<div class="restart"><a href="#" onclick="restartSession(); return false;">Generate another manifest &#8594;</a></div>' +
@@ -876,8 +881,8 @@ function generateManifest() {
         })
           .then(function (r) { return r.json(); })
           .then(function (data) {
-            if (data.status === 'accepted') {
-              btn.textContent = 'Registered';
+            if (data.status === 'accepted' || data.status === 'already_registered') {
+              btn.textContent = data.status === 'accepted' ? 'Registered' : 'Already registered';
               btn.style.background = 'var(--accent)';
               btn.style.color = '#fff';
             } else {
@@ -927,6 +932,14 @@ function init() {
       });
     }, 2700);
   }, 800);
+}
+
+// agent_id proposed from the agent's name, limited to the schema's characters.
+function agentIdFrom(name) {
+  return name.toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 function escapeHtml(str) {
